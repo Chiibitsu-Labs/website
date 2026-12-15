@@ -144,6 +144,7 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [slotsError, setSlotsError] = useState('');
+  const [fullDates, setFullDates] = useState<Set<string>>(new Set());
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
   const [form, setForm] = useState<FormData>({
     name: prefill?.name ?? '',
@@ -257,6 +258,27 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
     }
   }, [selectedDate, fetchSlots]);
 
+  // Days in the visible month with no open slot left: grey them out up front.
+  // Fails open: if the check errors, days stay clickable as before.
+  const visibleMonth = format(currentMonth, 'yyyy-MM');
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams({ slug: project.slug, month: visibleMonth });
+    // Same as the per-day fetch: lets a reschedule link see a paused project.
+    if (rescheduleToken) params.set('reschedule', rescheduleToken);
+    fetch(`/api/availability?${params}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data) => {
+        if (!cancelled) setFullDates(new Set(data.unavailableDates ?? []));
+      })
+      .catch(() => {
+        if (!cancelled) setFullDates(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.slug, visibleMonth, rescheduleToken]);
+
   // Calendar helpers
   const monthStart = startOfMonth(currentMonth);
   const monthEnd = endOfMonth(currentMonth);
@@ -272,6 +294,8 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
     if (!hasSlot) return true;
     // Check blocked dates
     if (project.blockedDates?.includes(format(day, 'yyyy-MM-dd'))) return true;
+    // Every slot already taken
+    if (fullDates.has(format(day, 'yyyy-MM-dd'))) return true;
     return false;
   }
 
