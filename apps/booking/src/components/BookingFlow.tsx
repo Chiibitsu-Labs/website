@@ -570,7 +570,7 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
             {selectedSlot.label} – {selectedSlot.endLabel}
           </p>
         </div>
-        <a href="/" className="text-sm text-gray-500 hover:text-gray-700 underline">
+        <a href="/" referrerPolicy="no-referrer" className="text-sm text-gray-500 hover:text-gray-700 underline">
           Back to home
         </a>
       </div>
@@ -604,7 +604,7 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
           </p>
         </div>
 
-        <a href="/" className="text-sm text-gray-500 hover:text-gray-700 underline">
+        <a href="/" referrerPolicy="no-referrer" className="text-sm text-gray-500 hover:text-gray-700 underline">
           Book another session
         </a>
       </div>

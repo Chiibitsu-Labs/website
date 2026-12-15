@@ -29,6 +29,10 @@ const CLARITY_PROJECT_ID = 'z0kcrqus8a';
  * <Link>s would let Clarity follow the visitor into a booking page, or back to
  * a reschedule URL with the Back button.
  *
+ * Leaving a booking page must also not leak its URL as the referrer: those
+ * links carry referrerPolicy="no-referrer", and ClarityTag checks the referrer
+ * too.
+ *
  * The check runs after mount, not during render, so the server and the first
  * client render agree and the page needs no Suspense boundary.
  */
@@ -38,7 +42,12 @@ export function ClarityTag() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setAllowed(pathname === '/' && !params.has('reschedule'));
+    // Also refuse if we were reached FROM a reschedule URL: a same-origin
+    // navigation sends the full previous URL as document.referrer, and Clarity
+    // collects it. The links out of booking pages send no referrer, so this is
+    // the backstop if one is ever added without it.
+    const cameFromReschedule = document.referrer.includes('reschedule=');
+    setAllowed(pathname === '/' && !params.has('reschedule') && !cameFromReschedule);
   }, [pathname]);
 
   if (!allowed) return null;

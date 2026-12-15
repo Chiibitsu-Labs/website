@@ -81,7 +81,7 @@ export default async function BookPage({ params, searchParams }: Props) {
         <div className="max-w-lg mx-auto">
           {/* Plain link on purpose: a full page load keeps Clarity (front page only) out of this page. See ClarityTag. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/" className="text-white/60 text-sm hover:text-white/90 transition flex items-center gap-1 mb-4">
+          <a href="/" referrerPolicy="no-referrer" className="text-white/60 text-sm hover:text-white/90 transition flex items-center gap-1 mb-4">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
