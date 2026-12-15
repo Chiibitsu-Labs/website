@@ -1,5 +1,5 @@
 import { google } from 'googleapis';
-import { addMinutes, format, parseISO, startOfDay, endOfDay, differenceInMinutes } from 'date-fns';
+import { addMinutes, format, parseISO, startOfDay, endOfDay, endOfMonth, eachDayOfInterval, differenceInMinutes } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
 import type { Project, TimeSlotTemplate } from '@/config/projects';
 import { formatDuration } from './utils';
@@ -60,6 +60,24 @@ function generateSlotsForDate(project: Project, dateStr: string): TimeSlot[] {
   return slots;
 }
 
+type BusyRange = { start?: string | null; end?: string | null };
+
+function markSlots(slots: TimeSlot[], busyTimes: BusyRange[]): TimeSlot[] {
+  return slots.map((slot) => {
+    const slotStart = new Date(slot.startISO).getTime();
+    const slotEnd = new Date(slot.endISO).getTime();
+
+    const overlaps = busyTimes.some((busy) => {
+      if (!busy.start || !busy.end) return false;
+      const busyStart = new Date(busy.start).getTime();
+      const busyEnd = new Date(busy.end).getTime();
+      return slotStart < busyEnd && slotEnd > busyStart;
+    });
+
+    return { ...slot, available: !overlaps };
+  });
+}
+
 export async function getAvailableSlots(
   project: Project,
   dateStr: string,
@@ -93,23 +111,56 @@ export async function getAvailableSlots(
     const busyTimes =
       freebusyRes.data.calendars?.[calendarId]?.busy ?? [];
 
-    return slots.map((slot) => {
-      const slotStart = new Date(slot.startISO).getTime();
-      const slotEnd = new Date(slot.endISO).getTime();
-
-      const overlaps = busyTimes.some((busy) => {
-        if (!busy.start || !busy.end) return false;
-        const busyStart = new Date(busy.start).getTime();
-        const busyEnd = new Date(busy.end).getTime();
-        return slotStart < busyEnd && slotEnd > busyStart;
-      });
-
-      return { ...slot, available: !overlaps };
-    });
+    return markSlots(slots, busyTimes);
   } catch (err) {
     console.error('Google Calendar freebusy error:', err);
     // If Calendar API fails, return all slots as available to avoid hard failures
     return slots;
+  }
+}
+
+/**
+ * Dates in a month (yyyy-MM-dd) where every slot is unavailable, so the
+ * calendar can grey them out instead of letting people tap into an empty day.
+ * One freebusy call for the whole month. If Google fails, returns only the
+ * blocked dates (fail open: a day is never hidden by a guess).
+ */
+export async function getFullyBookedDates(
+  project: Project,
+  monthStr: string, // yyyy-MM
+): Promise<string[]> {
+  const monthStart = parseISO(`${monthStr}-01`);
+  const days = eachDayOfInterval({ start: monthStart, end: endOfMonth(monthStart) });
+  const withSlots = days
+    .map((d) => format(d, 'yyyy-MM-dd'))
+    .map((dateStr) => ({ dateStr, slots: generateSlotsForDate(project, dateStr) }))
+    .filter((d) => d.slots.length > 0);
+
+  const blocked = withSlots
+    .filter((d) => project.blockedDates?.includes(d.dateStr))
+    .map((d) => d.dateStr);
+  const open = withSlots.filter((d) => !project.blockedDates?.includes(d.dateStr));
+  if (open.length === 0) return blocked;
+
+  const calendarId = project.calendarId ?? process.env.GOOGLE_CALENDAR_ID ?? 'primary';
+  try {
+    const calendar = getCalendarClient();
+    const freebusyRes = await calendar.freebusy.query({
+      requestBody: {
+        timeMin: fromZonedTime(startOfDay(monthStart), TIMEZONE).toISOString(),
+        timeMax: fromZonedTime(endOfDay(endOfMonth(monthStart)), TIMEZONE).toISOString(),
+        timeZone: TIMEZONE,
+        items: [{ id: calendarId }],
+      },
+    });
+    const busyTimes = freebusyRes.data.calendars?.[calendarId]?.busy ?? [];
+    const full = open
+      .filter((d) => markSlots(d.slots, busyTimes).every((s) => !s.available))
+      .map((d) => d.dateStr);
+    return [...blocked, ...full];
+  } catch (err) {
+    console.error('Google Calendar month freebusy error:', err);
+    return blocked;
   }
 }
 
