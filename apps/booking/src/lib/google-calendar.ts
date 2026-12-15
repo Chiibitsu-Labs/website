@@ -36,7 +36,11 @@ export interface TimeSlot {
   available: boolean;
 }
 
-function generateSlotsForDate(project: Project, dateStr: string): TimeSlot[] {
+function generateSlotsForDate(
+  project: Project,
+  dateStr: string,
+  durationMinutes: number = project.durationMinutes,
+): TimeSlot[] {
   const slots: TimeSlot[] = [];
   const date = parseISO(dateStr);
   const dayOfWeek = date.getDay() as 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -50,7 +54,7 @@ function generateSlotsForDate(project: Project, dateStr: string): TimeSlot[] {
     localStart.setHours(template.startHour, template.startMinute, 0, 0);
 
     const utcStart = fromZonedTime(localStart, TIMEZONE);
-    const utcEnd = addMinutes(utcStart, project.durationMinutes);
+    const utcEnd = addMinutes(utcStart, durationMinutes);
 
     const zonedStart = toZonedTime(utcStart, TIMEZONE);
     const zonedEnd = toZonedTime(utcEnd, TIMEZONE);
@@ -88,8 +92,9 @@ function markSlots(slots: TimeSlot[], busyTimes: BusyRange[]): TimeSlot[] {
 export async function getAvailableSlots(
   project: Project,
   dateStr: string,
+  durationMinutes?: number, // a rescheduled session keeps its own length
 ): Promise<TimeSlot[]> {
-  const slots = generateSlotsForDate(project, dateStr);
+  const slots = generateSlotsForDate(project, dateStr, durationMinutes);
   if (slots.length === 0) return [];
 
   // Blocked dates check
@@ -135,12 +140,13 @@ export async function getAvailableSlots(
 export async function getFullyBookedDates(
   project: Project,
   monthStr: string, // yyyy-MM
+  durationMinutes?: number,
 ): Promise<string[]> {
   const monthStart = parseISO(`${monthStr}-01`);
   const days = eachDayOfInterval({ start: monthStart, end: endOfMonth(monthStart) });
   const withSlots = days
     .map((d) => format(d, 'yyyy-MM-dd'))
-    .map((dateStr) => ({ dateStr, slots: generateSlotsForDate(project, dateStr) }))
+    .map((dateStr) => ({ dateStr, slots: generateSlotsForDate(project, dateStr, durationMinutes) }))
     .filter((d) => d.slots.length > 0);
 
   const blocked = withSlots
@@ -576,16 +582,23 @@ export async function findConflicts(
   const calendar = getCalendarClient();
   const calId = calendarId ?? process.env.GOOGLE_CALENDAR_ID ?? 'primary';
   try {
-    const res = await calendar.events.list({
-      calendarId: calId,
-      timeMin: startISO,
-      timeMax: endISO,
-      singleEvents: true,
-      maxResults: 10,
-    });
-    return (res.data.items ?? [])
-      .filter((e) => e.transparency !== 'transparent')
-      .map((e) => {
+    // The page size caps what Google returns BEFORE we drop transparent
+    // ("free") events, so a window with a full first page of those would show
+    // no conflict even with a real one on page two. Follow every page.
+    const labels: string[] = [];
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const res = await calendar.events.list({
+        calendarId: calId,
+        timeMin: startISO,
+        timeMax: endISO,
+        singleEvents: true,
+        maxResults: 250,
+        pageToken,
+      });
+      for (const e of res.data.items ?? []) {
+        if (e.transparency === 'transparent') continue;
         const label = e.summary ?? 'Untitled';
         // All-day events (a vacation or out-of-office block) carry start.date,
         // not start.dateTime. Filtering on dateTime dropped them even though
@@ -593,12 +606,15 @@ export async function findConflicts(
         // admin got no conflict warning for booking straight into leave.
         if (e.start?.dateTime) {
           const zoned = toZonedTime(new Date(e.start.dateTime), TIMEZONE);
-          return `${label} (${format(zoned, 'h:mm a')})`;
+          labels.push(`${label} (${format(zoned, 'h:mm a')})`);
+        } else if (e.start?.date) {
+          labels.push(`${label} (all day)`);
         }
-        if (e.start?.date) return `${label} (all day)`;
-        return null;
-      })
-      .filter((l): l is string => l !== null);
+      }
+      pageToken = res.data.nextPageToken ?? undefined;
+      pages += 1;
+    } while (pageToken && pages < 10);
+    return labels;
   } catch (err) {
     // A freebusy failure must not block a booking the admin has decided on.
     console.error('findConflicts failed:', err);

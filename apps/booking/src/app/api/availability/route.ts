@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveProjectForSlug } from '@/lib/db';
 import { getAvailableSlots, getFullyBookedDates } from '@/lib/google-calendar';
-import { verifyRescheduleToken } from '@/lib/reschedule-token';
+import { verifyRescheduleToken, rescheduleDurationMinutes } from '@/lib/reschedule-token';
 import { parseISO, isValid, isBefore, startOfDay, addWeeks } from 'date-fns';
 
 export async function GET(req: NextRequest) {
@@ -21,6 +21,8 @@ export async function GET(req: NextRequest) {
   // available" on every date — visibly working, actually a dead end.
   const payload = rescheduleToken ? verifyRescheduleToken(rescheduleToken) : null;
   const project = await resolveProjectForSlug(slug, payload);
+  // A rescheduled session keeps the length it was booked with.
+  const durationMinutes = rescheduleDurationMinutes(payload);
   if (!project) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   }
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid month' }, { status: 400 });
     }
     try {
-      const unavailableDates = await getFullyBookedDates(project, month);
+      const unavailableDates = await getFullyBookedDates(project, month, durationMinutes);
       return NextResponse.json({ unavailableDates });
     } catch (err) {
       console.error('Month availability error:', err);
@@ -60,7 +62,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const slots = await getAvailableSlots(project, date);
+    const slots = await getAvailableSlots(project, date, durationMinutes);
     return NextResponse.json({ slots });
   } catch (err) {
     console.error('Availability error:', err);

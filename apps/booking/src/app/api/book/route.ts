@@ -8,7 +8,7 @@ import {
   sendApprovalFallbackToAdmin,
 } from '@/lib/email';
 import { createPendingToken } from '@/lib/pending-token';
-import { verifyRescheduleToken } from '@/lib/reschedule-token';
+import { verifyRescheduleToken, rescheduleDurationMinutes } from '@/lib/reschedule-token';
 import { sendApprovalRequest, hasTelegram } from '@/lib/telegram';
 import {
   ADMIN_LOCATION_KEY,
@@ -144,7 +144,8 @@ export async function POST(req: NextRequest) {
 
     // Verify slot exists and isn't blocked by an existing Google Calendar event
     const dateStr = startISO.slice(0, 10);
-    const slots = await getAvailableSlots(project, dateStr);
+    // A rescheduled session keeps the length it was booked with.
+    const slots = await getAvailableSlots(project, dateStr, rescheduleDurationMinutes(reschedulePayload));
     const slot = slots.find((s) => s.startISO === startISO);
 
     if (!slot) {
@@ -158,6 +159,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // The end time comes from the slot we just verified, never from the client:
+    // a posted endISO could stretch or shrink the session past what was offered.
+    const finalEndISO = slot.endISO;
+
     const booking = {
       projectName: project.name,
       projectSlug: project.slug,
@@ -167,7 +172,7 @@ export async function POST(req: NextRequest) {
       bookerPhone: phone ?? '',
       bookerCompany: company ?? '',
       startISO,
-      endISO,
+      endISO: finalEndISO,
       customFields,
       calendarEventTitleTemplate: project.calendarEventTitleTemplate,
       projectDescription: project.description,
@@ -186,14 +191,14 @@ export async function POST(req: NextRequest) {
         phone: phone ?? '',
         bookerCompany: company ?? '',
         startISO,
-        endISO,
+        endISO: finalEndISO,
         customFields,
         expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
         rescheduleToken: rescheduleToken ?? undefined,
       });
 
       const zonedStart = toZonedTime(new Date(startISO), TIMEZONE);
-      const zonedEnd = toZonedTime(new Date(endISO), TIMEZONE);
+      const zonedEnd = toZonedTime(new Date(finalEndISO), TIMEZONE);
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ?? '';
 
       const originalDateLabel = reschedulePayload
@@ -275,7 +280,7 @@ export async function POST(req: NextRequest) {
         name,
         email,
         startISO,
-        endISO,
+        endISO: finalEndISO,
       },
     });
   } catch (err) {
