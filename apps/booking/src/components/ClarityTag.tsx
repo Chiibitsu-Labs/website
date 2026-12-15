@@ -10,19 +10,27 @@ import { usePathname } from 'next/navigation';
 const CLARITY_PROJECT_ID = 'z0kcrqus8a';
 
 /**
- * Clarity on the public booking pages only. Two places are never recorded:
+ * Clarity on the front page only (the list of sessions), so we still see how
+ * people arrive and which session they pick. It is deliberately NOT loaded
+ * anywhere else:
  *
- * - /admin: Clarity masks what visitors type by default, but it records text
- *   already on the screen, and the admin dashboard shows every client's name,
- *   email, phone and the admin's private notes.
- * - Any page opened from a reschedule link: the link carries its token in the
- *   URL (`?reschedule=…`). The token is signed, not encrypted, so it holds the
+ * - /[slug] booking pages show the booking form and confirmation, and a page
+ *   opened from a reschedule link carries its token in the URL
+ *   (`?reschedule=…`). The token is signed, not encrypted, so it holds the
  *   client's name, email and phone in readable form, and it is also what lets
- *   them change the booking. Clarity records page URLs, so loading it there
- *   would send both to Microsoft.
+ *   them change the booking. Clarity records page URLs.
+ * - /admin shows every client's name, email, phone and the admin's private
+ *   notes.
  *
- * The URL check runs after mount, not during render, so the server and the
- * first client render agree and the page needs no Suspense boundary.
+ * Clarity can't be switched off once it has started in a tab, so the rule is
+ * that it never shares a page load with those pages: the links that leave the
+ * front page (ProjectCard, and "All sessions" on the booking page) are plain
+ * links, i.e. full page loads. Keep them that way; turning them into client-side
+ * <Link>s would let Clarity follow the visitor into a booking page, or back to
+ * a reschedule URL with the Back button.
+ *
+ * The check runs after mount, not during render, so the server and the first
+ * client render agree and the page needs no Suspense boundary.
  */
 export function ClarityTag() {
   const pathname = usePathname();
@@ -30,7 +38,7 @@ export function ClarityTag() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setAllowed(!pathname?.startsWith('/admin') && !params.has('reschedule'));
+    setAllowed(pathname === '/' && !params.has('reschedule'));
   }, [pathname]);
 
   if (!allowed) return null;

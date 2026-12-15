@@ -7,7 +7,6 @@ import { formatDuration } from '@/lib/utils';
 import { verifyRescheduleToken } from '@/lib/reschedule-token';
 import { format, parseISO, addDays, isBefore } from 'date-fns';
 import { toZonedTime } from 'date-fns-tz';
-import Link from 'next/link';
 
 const TIMEZONE = process.env.NEXT_PUBLIC_TIMEZONE ?? 'Asia/Manila';
 
@@ -80,12 +79,14 @@ export default async function BookPage({ params, searchParams }: Props) {
       {/* Project header */}
       <div className={`${headerColor} px-4 py-8`}>
         <div className="max-w-lg mx-auto">
-          <Link href="/" className="text-white/60 text-sm hover:text-white/90 transition flex items-center gap-1 mb-4">
+          {/* Plain link on purpose: a full page load keeps Clarity (front page only) out of this page. See ClarityTag. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/" className="text-white/60 text-sm hover:text-white/90 transition flex items-center gap-1 mb-4">
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
             All sessions
-          </Link>
+          </a>
 
           <div className="flex items-start gap-3">
             {project.branding.emoji && (
