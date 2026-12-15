@@ -267,8 +267,8 @@ export function BookingFlow({ project, rescheduleToken, prefill }: Props) {
     // Same as the per-day fetch: lets a reschedule link see a paused project.
     if (rescheduleToken) params.set('reschedule', rescheduleToken);
     fetch(`/api/availability?${params}`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((data) => {
+      .then((r) => (r.ok ? r.json() : { unavailableDates: [] }))
+      .then((data: { unavailableDates?: string[] }) => {
         if (!cancelled) setFullDates(new Set(data.unavailableDates ?? []));
       })
       .catch(() => {
