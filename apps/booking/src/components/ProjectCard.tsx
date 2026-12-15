@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { Project } from '@/config/projects';
 import { formatDuration } from '@/lib/utils';
 
@@ -59,7 +58,10 @@ export function ProjectCard({ project }: Props) {
   const colors = getColors(project.branding.primaryColor);
 
   return (
-    <Link href={`/${project.slug}`} className="block group">
+    // Plain link on purpose: a full page load keeps Clarity (front page only)
+    // from following the visitor into a booking page. See ClarityTag.
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
+    <a href={`/${project.slug}`} className="block group">
       <div
         className={`
           rounded-2xl border-2 p-6 transition-all duration-200
@@ -109,6 +111,6 @@ export function ProjectCard({ project }: Props) {
           </svg>
         </div>
       </div>
-    </Link>
+    </a>
   );
 }
