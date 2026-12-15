@@ -46,3 +46,16 @@ export function verifyRescheduleToken(token: string): RescheduleTokenPayload | n
   if (Date.now() > payload.expiresAt) return null;
   return payload;
 }
+
+/**
+ * Length of the session being rescheduled, in minutes. An admin can book a
+ * custom length (120 minutes on a 60-minute project); moving the time must not
+ * silently change it. Undefined when the token carries nothing usable, so the
+ * caller falls back to the project's own length.
+ */
+export function rescheduleDurationMinutes(payload: RescheduleTokenPayload | null): number | undefined {
+  if (!payload) return undefined;
+  const ms = new Date(payload.originalEndISO).getTime() - new Date(payload.originalStartISO).getTime();
+  const minutes = Math.round(ms / 60000);
+  return Number.isFinite(minutes) && minutes >= 5 && minutes <= 24 * 60 ? minutes : undefined;
+}
